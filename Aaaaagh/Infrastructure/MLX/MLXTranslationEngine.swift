@@ -133,6 +133,13 @@ final class MLXTranslationEngine: TranslationEngineProtocol, @unchecked Sendable
         stateLock.unlock()
     }
 
+    /// A stream that immediately fails with the given error.
+    private func failingStream(_ error: Error) -> AsyncThrowingStream<String, Error> {
+        AsyncThrowingStream { continuation in
+            continuation.finish(throwing: error)
+        }
+    }
+
     // MARK: - Translation (streaming)
 
     func translate(
@@ -142,12 +149,25 @@ final class MLXTranslationEngine: TranslationEngineProtocol, @unchecked Sendable
         // Capture the loaded container and profile up front (avoids data races in the
         // nonisolated Task, and fails fast if the model isn't loaded).
         guard let container = modelContainer else {
-            return AsyncThrowingStream { continuation in
-                continuation.finish(throwing: TranslationError.modelNotLoaded)
-            }
+            return failingStream(TranslationError.modelNotLoaded)
         }
         let profile = self.profile
         NSLog("[MLXTranslationEngine] translate(): model loaded, building prompts")
+
+        // EuroLLM was fine-tuned on European languages only. Running it on CJK
+        // produces repetition loops / invented text, so refuse before generating.
+        if !profile.supports(request.targetLanguage) {
+            return failingStream(TranslationError.unsupportedLanguage(
+                language: request.targetLanguage.englishName,
+                model: profile.displayName
+            ))
+        }
+        if let sourceLanguage = sourceLanguage, !profile.supports(sourceLanguage) {
+            return failingStream(TranslationError.unsupportedLanguage(
+                language: sourceLanguage.englishName,
+                model: profile.displayName
+            ))
+        }
 
         // Always pass the resolved source language (even if it was auto-detected).
         // This makes the prompt more deterministic: "Translate from X into Y" instead of
@@ -205,6 +225,15 @@ final class MLXTranslationEngine: TranslationEngineProtocol, @unchecked Sendable
         guard let container = self.modelContainer else {
             throw TranslationError.modelNotLoaded
         }
+        // Same refusal as for full translations: a 1.7B European model on CJK
+        // just burns time producing garbage.
+        guard profile.supports(request.targetLanguage),
+              profile.supports(request.sourceLanguage) else {
+            throw TranslationError.unsupportedLanguage(
+                language: request.targetLanguage.englishName,
+                model: profile.displayName
+            )
+        }
 
         let system = PromptBuilder.wordAlternativeSystemPrompt(modelStyle: profile.promptStyle)
         let userPrompt = PromptBuilder.wordAlternativePrompt(
@@ -233,11 +262,15 @@ final class MLXTranslationEngine: TranslationEngineProtocol, @unchecked Sendable
     // MARK: - Helpers
 
     private func generateParameters(maxTokens: Int) -> GenerateParameters {
+        // Greedy decoding (temperature 0) for translation: sampling is what let
+        // the model wander off into letters, song lyrics and definitions.
+        // repetitionPenalty 1.1 mirrors the model's audited generation_config
+        // and stops it looping on a single word.
         GenerateParameters(
             maxTokens: maxTokens,
-            temperature: 0.3,
-            topP: 0.9,
-            repetitionPenalty: 1.05
+            temperature: profile.samplingTemperature,
+            topP: profile.topP,
+            repetitionPenalty: 1.1
         )
     }
 
@@ -280,6 +313,7 @@ final class MLXTranslationEngine: TranslationEngineProtocol, @unchecked Sendable
 public enum TranslationError: LocalizedError {
     case modelNotLoaded
     case loadFailed(underlying: Error)
+    case unsupportedLanguage(language: String, model: String)
 
     public var errorDescription: String? {
         switch self {
@@ -287,6 +321,8 @@ public enum TranslationError: LocalizedError {
             return "The model is not loaded."
         case .loadFailed(let underlying):
             return "Model load failed: \(underlying.localizedDescription)"
+        case .unsupportedLanguage(let language, let model):
+            return "\(model) only translates European languages. “\(language)” is outside its training set, so it would produce garbage."
         }
     }
 }

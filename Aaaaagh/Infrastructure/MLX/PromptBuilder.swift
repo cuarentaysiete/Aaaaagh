@@ -22,23 +22,29 @@ struct PromptBuilder: Sendable {
         to target: Language,
         modelStyle: ModelProfile.PromptStyle
     ) -> String {
-        var s = """
-        You are a precise, offline translation engine. \
-        Output ONLY the direct translation. \
-        No greetings, no commentary, no explanations, no markdown, no quotes, \
-        no labels, no source text. \
-        Preserve the original tone, register, and line structure.
-        """
+        var lines = [
+            "You are a translation engine, not an assistant.",
+            "Never reply to a question, never define a word, never write letters,",
+            "emails, stories or song lyrics. Output nothing but the translation.",
+        ]
         if let source {
-            s += " Translate from \(source.englishName) into \(target.englishName)."
+            lines.append("Input is \(source.englishName). Output is \(target.englishName).")
         } else {
-            s += " Detect the source language automatically and translate into \(target.englishName)."
+            lines.append("Output is \(target.englishName).")
         }
+        lines.append(contentsOf: [
+            "Rules:",
+            "- Output only the translation, on one line, no quotes, no labels.",
+            "- If the input is a greeting or an insult, translate it; never answer it.",
+            "- If the input is an unknown or nonsense word, keep it unchanged.",
+            "- Never add words that are not in the input.",
+        ])
+        let s = lines.joined(separator: " ")
         // Style-specific fine-tuning (kept minimal; the model is Instruct, so a
         // small nudge is enough to suppress conversational filler).
         switch modelStyle {
         case .terseEngine:
-            s += " Reply with the translation and nothing else."
+            break
         case .conversational:
             // Reserved for future conversational models; no extra nudge needed.
             break
@@ -54,11 +60,16 @@ struct PromptBuilder: Sendable {
         source: Language?,
         modelStyle: ModelProfile.PromptStyle
     ) -> String {
+        // A labelled block keeps the 1.7B model from treating the text as the
+        // start of its own message: the model learns that everything after
+        // `Text:` is content to convert, not a conversation to continue.
+        let header: String
         if let source {
-            return "Translate the following \(source.englishName) text into \(target.englishName). Reply with the translation only.\n\n\(text)"
+            header = "Translate this \(source.englishName) text into \(target.englishName)."
         } else {
-            return "Translate the following text into \(target.englishName). Reply with the translation only.\n\n\(text)"
+            header = "Translate this text into \(target.englishName)."
         }
+        return "\(header)\nText: \(text)\nTranslation:"
     }
 
     // MARK: - Word alternatives

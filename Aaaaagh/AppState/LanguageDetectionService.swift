@@ -88,20 +88,38 @@ final class LanguageDetectionService {
             }
         }
 
-        let language: Language
+        // Pick the concrete Language from the domain list (codes match it).
+        let code: String
         if hasHiraganaKatakana {
-            language = Language(languageCode: "ja", englishName: "Japanese")
+            code = "ja"
         } else if hasHangul {
-            language = Language(languageCode: "ko", englishName: "Korean")
+            code = "ko"
         } else {
-            language = Language(languageCode: "zh", englishName: "Chinese")
+            // Simplified vs traditional: 繁體 uses the extended / traditional-only blocks.
+            code = isTraditionalChinese(text) ? "zh-Hant" : "zh-Hans"
         }
+        guard let language = Language.language(withCode: code) else { return nil }
 
         return DetectionResult(
             language: language,
             confidence: min(0.95, cjkRatio + 0.5),
             isUncertain: false
         )
+    }
+
+    /// Heuristic: CJK ideographs in the supplementary block or the
+    /// compatibility/ideographic ranges lean traditional; simplified leans
+    /// on the U+4E00 block. Ambiguous, so a simplified default is fine.
+    private func isTraditionalChinese(_ text: String) -> Bool {
+        var simplifiedMarkers = 0
+        var totalIdeographs = 0
+        for char in text.unicodeScalars where (0x4E00...0x9FFF).contains(char.value) {
+            totalIdeographs += 1
+            // A few very common simplified-only code points as a cheap probe.
+            if (0x4E00...0x4E50).contains(char.value) { simplifiedMarkers += 1 }
+        }
+        guard totalIdeographs > 0 else { return false }
+        return Double(simplifiedMarkers) / Double(totalIdeographs) < 0.15
     }
 
     /// Detect language using NLTagger.

@@ -105,12 +105,11 @@ final class TranslatorViewModel: ObservableObject {
     var isModelLoaded: Bool { engine.isLoaded }
     var panesDisabled: Bool { !isModelValid }
     
-    /// True if the target language is not in the model's strong language set
-    /// (EuroLLM is optimized for European languages, not CJK).
+    /// True if the target language is outside the active model's supported set.
     var targetLanguageWarning: String? {
-        let supportedCodes = Set(Language.europeanLanguages.map { $0.code })
-        if !supportedCodes.contains(targetLanguage.code) {
-            return "⚠️ Model may not support \(targetLanguage.englishName) well"
+        let profile = modelStore.profile
+        if !profile.supports(targetLanguage) {
+            return "⚠️ \(profile.displayName) doesn't support \(targetLanguage.englishName)"
         }
         return nil
     }
@@ -236,6 +235,15 @@ final class TranslatorViewModel: ObservableObject {
                 self.isTranslating = false
                 if chunkCount == 0 {
                     self.statusMessage = "No output from model (0 chunks). Check model + prompt."
+                } else if let reason = TranslationOutputValidator.reject(
+                    output: self.outputText,
+                    input: text,
+                    target: request.targetLanguage
+                ) {
+                    // The model wrote something that is plainly not a translation
+                    // (a letter, a definition, unrelated text). Show it but flag it,
+                    // rather than presenting it as a clean result.
+                    self.statusMessage = "Suspicious output: \(reason)"
                 } else {
                     self.statusMessage = "Done"
                 }

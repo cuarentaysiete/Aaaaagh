@@ -46,16 +46,20 @@ struct LanguagePickerView: View {
                 }
             }
             .labelsHidden()
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
             .frame(height: 28)
         }
     }
 
-    /// Label for the auto-detect option: "Auto-Detect" or "Auto-Detect (Spanish)".
+    /// Label for the auto-detect option. Kept short so the popup menu can draw
+    /// it inside its own frame instead of spilling over the pane below.
     private var autoDetectLabel: String {
         guard allowsAutoDetect && isAuto else { return "Auto-Detect" }
         if let detected = detectedLanguage {
-            let confidence = isDetectionUncertain ? ", uncertain" : ""
-            return "Auto-Detect (\(detected.englishName)\(confidence))"
+            return isDetectionUncertain
+                ? "Auto: \(detected.englishName)?"
+                : "Auto: \(detected.englishName)"
         }
         return "Auto-Detect"
     }

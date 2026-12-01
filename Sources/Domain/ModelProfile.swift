@@ -44,6 +44,11 @@ public struct ModelProfile: Identifiable, Equatable, Codable, Sendable {
     public var topP: Double
     /// Extra stop-token IDs (in addition to the model's built-in EOS).
     public var stopTokenIDs: Set<Int>
+    /// Languages this model can actually translate to/from. `nil` means
+    /// "assume any". EuroLLM-1.7B was fine-tuned on ~23 European languages
+    /// only; feeding it CJK makes it loop or hallucinate, so the engine must
+    /// refuse rather than run the model.
+    public var supportedLanguageCodes: Set<String>?
     /// Seconds of inactivity after which the engine should release the model.
     public var idleUnloadSeconds: Int
 
@@ -58,6 +63,7 @@ public struct ModelProfile: Identifiable, Equatable, Codable, Sendable {
         samplingTemperature: Double = 0.3,
         topP: Double = 0.9,
         stopTokenIDs: Set<Int> = [],
+        supportedLanguageCodes: Set<String>? = nil,
         idleUnloadSeconds: Int = 120
     ) {
         self.id = id
@@ -70,7 +76,21 @@ public struct ModelProfile: Identifiable, Equatable, Codable, Sendable {
         self.samplingTemperature = samplingTemperature
         self.topP = topP
         self.stopTokenIDs = stopTokenIDs
+        self.supportedLanguageCodes = supportedLanguageCodes
         self.idleUnloadSeconds = idleUnloadSeconds
+    }
+
+    /// True when the model can handle this language. Unknown languages are
+    /// allowed only when the profile declares no restriction.
+    public func supports(_ language: Language) -> Bool {
+        guard let allowed = supportedLanguageCodes else { return true }
+        return allowed.contains(language.code)
+    }
+
+    /// Languages a profile can handle, filtered from the domain list (UI use).
+    public func supportedLanguages(from all: [Language]) -> [Language] {
+        guard let allowed = supportedLanguageCodes else { return all }
+        return all.filter { allowed.contains($0.code) }
     }
 }
 
@@ -97,9 +117,11 @@ extension ModelProfile {
             contextWindow: 4096,
             maxInputCharacters: 3000,
             maxOutputTokens: 512,
-            samplingTemperature: 0.3,
-            topP: 0.9,
+            samplingTemperature: 0.0,
+            topP: 1.0,
             stopTokenIDs: [4],
+            // EuroLLM's translation fine-tune covers European languages only.
+            supportedLanguageCodes: Set(Language.europeanLanguages.map { $0.code }),
             idleUnloadSeconds: 120
         )
     }
