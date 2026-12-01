@@ -268,8 +268,8 @@ final class MLXTranslationEngine: TranslationEngineProtocol, @unchecked Sendable
         // and stops it looping on a single word.
         GenerateParameters(
             maxTokens: maxTokens,
-            temperature: profile.samplingTemperature,
-            topP: profile.topP,
+            temperature: Float(profile.samplingTemperature),
+            topP: Float(profile.topP),
             repetitionPenalty: 1.1
         )
     }

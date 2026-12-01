@@ -99,7 +99,7 @@ enum TranslationOutputValidator {
         case .cyrillic: ranges = [0x0400...0x04FF]
         }
         for scalar in text.unicodeScalars where scalar.value >= 0x80 {
-            if ranges.contains { $0.contains(scalar.value) } { return true }
+            if ranges.contains(where: { $0.contains(scalar.value) }) { return true }
         }
         return false
     }
